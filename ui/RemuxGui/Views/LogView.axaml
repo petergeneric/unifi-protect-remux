@@ -66,7 +66,7 @@
             <DockPanel>
                 <!-- Search box on right -->
                 <TextBox DockPanel.Dock="Right" Text="{Binding LogSearchText}"
-                         Watermark="Search log..." Width="200"
+                         PlaceholderText="Search log..." Width="200"
                          FontSize="12" VerticalAlignment="Center" />
 
                 <!-- Filter pills -->

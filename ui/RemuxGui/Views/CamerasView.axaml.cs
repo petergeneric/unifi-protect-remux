@@ -13,6 +13,6 @@ public partial class CamerasView : UserControl
     private void OnSaveClick(object? sender, RoutedEventArgs e)
     {
         // De-focus the TextBox so the user sees the edit is "committed"
-        TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
+        TopLevel.GetTopLevel(this)?.FocusManager?.Focus(null);
     }
 }

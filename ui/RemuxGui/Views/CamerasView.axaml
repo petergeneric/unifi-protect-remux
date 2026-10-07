@@ -69,7 +69,7 @@
                                                VerticalAlignment="Center" />
                                     <TextBox Grid.Column="1" Text="{Binding FriendlyName}"
                                              FontSize="12" Margin="8,0,8,0"
-                                             Watermark="Enter camera name..."
+                                             PlaceholderText="Enter camera name..."
                                              VerticalAlignment="Center" />
                                     <Button Grid.Column="2"
                                             Padding="6,2"
