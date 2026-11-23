@@ -1,10 +1,10 @@
 use std::io::Write;
 use std::path::Path;
 
-use chrono::{DateTime, TimeZone, Utc};
 use clap::{Parser, ValueEnum};
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use jiff::{Timestamp, tz::Offset};
 use ubv::clock::{compute_nominal_fps, wc_ticks_to_millis};
 use ubv::frame::Frame;
 use ubv::partition::{Partition, PartitionEntry};
@@ -328,11 +328,11 @@ fn print_summary(ubv: &ubv::reader::UbvFile, max_discontinuity_ms: u64) {
             println!("PARTITION {}:{}", partition_idx, sec.index);
             println!(
                 "Start: {}",
-                format_timecode(sec.start_ms().and_then(ms_to_datetime), video_fps)
+                format_timecode(sec.start_ms().and_then(ms_to_timestamp), video_fps)
             );
             println!(
                 "End: {}",
-                format_timecode(sec.end_ms().and_then(ms_to_datetime), video_fps)
+                format_timecode(sec.end_ms().and_then(ms_to_timestamp), video_fps)
             );
             println!("Video Codec: {}", video_codec.as_deref().unwrap_or("none"));
             println!(
@@ -469,23 +469,23 @@ fn partition_video_fps(partition: &Partition) -> Option<u32> {
     compute_nominal_fps(&dts, clock_rate)
 }
 
-fn ms_to_datetime(ms: u64) -> Option<DateTime<Utc>> {
-    let secs = (ms / 1000) as i64;
-    let nanos = ((ms % 1000) * 1_000_000) as u32;
-    Utc.timestamp_opt(secs, nanos).single()
+fn ms_to_timestamp(ms: u64) -> Option<Timestamp> {
+    Timestamp::from_nanosecond(i128::from(ms) * 1_000_000).ok()
 }
 
-fn format_timecode(dt: Option<DateTime<Utc>>, fps: Option<u32>) -> String {
-    let Some(dt) = dt else {
+fn format_timecode(timestamp: Option<Timestamp>, fps: Option<u32>) -> String {
+    let Some(timestamp) = timestamp else {
         return "-".to_string();
     };
+    let dt = Offset::UTC.to_datetime(timestamp);
+    let datetime = dt.strftime("%Y-%m-%d %H:%M:%S");
     match fps.filter(|&f| f > 0) {
         Some(fps) => {
-            let nanos = dt.timestamp_subsec_nanos() as u64;
+            let nanos = dt.subsec_nanosecond() as u64;
             let frame = ((nanos * fps as u64 + 500_000_000) / 1_000_000_000 + 1).min(fps as u64);
-            format!("{}:{:02}@{}", dt.format("%Y-%m-%d %H:%M:%S"), frame, fps)
+            format!("{datetime}:{frame:02}@{fps}")
         }
-        None => format!("{}", dt.format("%Y-%m-%d %H:%M:%S")),
+        None => datetime.to_string(),
     }
 }
 
@@ -512,14 +512,14 @@ mod tests {
 
     #[test]
     fn timecode_includes_timebase() {
-        let dt = Utc.with_ymd_and_hms(2026, 5, 26, 14, 30, 45).unwrap();
-        let tc = format_timecode(Some(dt), Some(30));
-        assert_eq!(tc, "2026-05-26 14:30:45:01@30");
+        let timestamp = ms_to_timestamp(1_779_805_845_500);
+        let tc = format_timecode(timestamp, Some(30));
+        assert_eq!(tc, "2026-05-26 14:30:45:16@30");
     }
 
     #[test]
     fn timecode_omits_timebase_when_unknown() {
-        let dt = Utc.with_ymd_and_hms(2026, 5, 26, 14, 30, 45).unwrap();
+        let dt = "2026-05-26T14:30:45Z".parse().unwrap();
         assert_eq!(format_timecode(Some(dt), None), "2026-05-26 14:30:45");
         assert_eq!(format_timecode(Some(dt), Some(0)), "2026-05-26 14:30:45");
     }

@@ -6,7 +6,7 @@
 //!   hashes are platform-independent and stable across FFmpeg versions.
 //! - `mp4_mux_testsrc2_produces_expected_stream` runs the default MP4-mux path
 //!   (mp4=true) and opens the result with ffmpeg-next to verify codec,
-//!   resolution, video frame count, and AAC packets. It also extracts and
+//!   resolution, video frame count, timecode, and AAC packets. It also extracts and
 //!   decodes a scaled JPEG thumbnail to exercise the decoder/scaler/encoder.
 //!
 //! `testdata/essence/testsrc2.ubv` is a synthetic fixture produced by
@@ -130,7 +130,12 @@ fn mp4_mux_testsrc2_produces_expected_stream() {
         "expected exactly one MP4 output, got: {outputs:?}"
     );
 
-    verify_mp4_output(Path::new(&outputs[0]));
+    let output_path = Path::new(&outputs[0]);
+    assert_eq!(
+        output_path.file_name().unwrap(),
+        "testsrc2_2024-01-01T00.00.00Z.mp4"
+    );
+    verify_mp4_output(output_path);
 
     // Test thumbnail creation
     let thumbnail = tmpdir.join("thumbnail.jpeg");
@@ -152,7 +157,7 @@ fn mp4_mux_testsrc2_produces_expected_stream() {
     assert_eq!((frame.width(), frame.height()), (320, 240));
 }
 
-/// Open the produced MP4 with ffmpeg-next and verify codec/resolution/frames.
+/// Open the produced MP4 with ffmpeg-next and verify its streams and timecode.
 fn verify_mp4_output(path: &Path) {
     ffmpeg::init().expect("ffmpeg init failed");
     let mut ictx = ffmpeg::format::input(&path)
@@ -162,6 +167,7 @@ fn verify_mp4_output(path: &Path) {
         .streams()
         .best(Type::Video)
         .expect("output MP4 has no video stream");
+    assert_eq!(stream.metadata().get("timecode"), Some("00:00:00:01"));
     let stream_index = stream.index();
     let params = stream.parameters();
     assert_eq!(

@@ -8,7 +8,7 @@ description = "Core remux logic for converting .ubv files to MP4"
 
 [dependencies]
 ubv = { path = "../ubv" }
-chrono = "0.4"
+jiff.workspace = true
 libc = "0.2"
 log = "0.4"
 ffmpeg-next = "9"

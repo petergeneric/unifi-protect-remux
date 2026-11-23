@@ -7,7 +7,7 @@ pub mod thumbnail;
 use std::io;
 use std::path::Path;
 
-use chrono::SecondsFormat;
+use jiff::Timestamp;
 
 use ubv::format::PacketPosition;
 use ubv::partition::{Partition, PartitionEntry};
@@ -124,7 +124,7 @@ pub fn codec_name_for_track(track_id: u16) -> Option<&'static str> {
 fn get_start_timecode(
     partition: &analysis::AnalysedPartition,
     video_track_num: u16,
-) -> Option<chrono::DateTime<chrono::Utc>> {
+) -> Option<Timestamp> {
     if partition.video_track_count == 0 {
         partition
             .audio_track
@@ -295,10 +295,7 @@ where
         if let Some(tc) = start_tc {
             progress(ProgressEvent::Log(
                 LogLevel::Info,
-                format!(
-                    "\tStart Timecode: {}",
-                    tc.to_rfc3339_opts(SecondsFormat::Secs, true)
-                ),
+                format!("\tStart Timecode: {tc:.0}"),
             ));
         }
     }
@@ -378,9 +375,7 @@ where
 
         // Get start timecode for filename
         let tc_str = match get_start_timecode(partition, video_track) {
-            Some(tc) => tc
-                .to_rfc3339_opts(SecondsFormat::Secs, true)
-                .replace(':', "."),
+            Some(tc) => tc.strftime("%Y-%m-%dT%H.%M.%SZ").to_string(),
             None => "unknown-time".to_string(),
         };
 

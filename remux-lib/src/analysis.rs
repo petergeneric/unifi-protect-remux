@@ -1,6 +1,6 @@
 use std::io;
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::{Timestamp, tz::Offset};
 use ubv::clock::{self, wc_ticks_to_millis};
 use ubv::frame::RecordHeader;
 use ubv::partition::{Partition, PartitionEntry};
@@ -17,7 +17,7 @@ pub struct AnalysedTrack {
     pub nominal_fps: u32,
     /// Per-frame DTS values rebased so dts_values[0] == 0, in clock_rate units.
     pub dts_values: Vec<u64>,
-    pub start_timecode: Option<DateTime<Utc>>,
+    pub start_timecode: Option<Timestamp>,
 }
 
 /// Analysed partition with resolved tracks and demux-ready frame list.
@@ -30,15 +30,13 @@ pub struct AnalysedPartition {
     pub frames: Vec<RecordHeader>,
 }
 
-/// Convert a wall-clock value (in track clock_rate units) to a UTC DateTime.
-fn wc_to_datetime(wc: u64, clock_rate: u32) -> io::Result<DateTime<Utc>> {
-    let utc_millis = wc_ticks_to_millis(wc, clock_rate) as i64;
-    let secs = utc_millis / 1000;
-    let nanos = ((utc_millis % 1000) * 1_000_000) as u32;
-    Utc.timestamp_opt(secs, nanos).single().ok_or_else(|| {
+/// Convert a wall-clock value (in track clock_rate units) to a UTC timestamp.
+fn wc_to_timestamp(wc: u64, clock_rate: u32) -> io::Result<Timestamp> {
+    let utc_millis = wc_ticks_to_millis(wc, clock_rate);
+    Timestamp::from_nanosecond(i128::from(utc_millis) * 1_000_000).map_err(|err| {
         io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("wall-clock timestamp out of range: secs={secs} nanos={nanos}"),
+            format!("wall-clock timestamp out of range: {err}"),
         )
     })
 }
@@ -61,9 +59,10 @@ pub fn compute_nominal_fps(dts_values: &[u64], clock_rate: u32) -> u32 {
 }
 
 /// Generate a non-drop-frame timecode string (HH:MM:SS:FF) from a start time and framerate.
-pub fn generate_timecode(start: &DateTime<Utc>, framerate: u32) -> String {
-    let hms = start.format("%H:%M:%S");
-    let nanos = start.timestamp_subsec_nanos() as u64;
+pub fn generate_timecode(start: &Timestamp, framerate: u32) -> String {
+    let start = Offset::UTC.to_datetime(*start);
+    let hms = start.strftime("%H:%M:%S");
+    let nanos = start.subsec_nanosecond() as u64;
     let frame =
         ((nanos * framerate as u64 + 500_000_000) / 1_000_000_000 + 1).min(framerate as u64);
     format!("{}:{:02}", hms, frame)
@@ -88,7 +87,7 @@ pub fn analyse(
         frame_count: u32,
         clock_rate: u32,
         dts_values: Vec<u64>,
-        start_timecode: Option<DateTime<Utc>>,
+        start_timecode: Option<Timestamp>,
     }
 
     let mut tracks: Vec<TrackState> = Vec::new();
@@ -158,10 +157,10 @@ pub fn analyse(
 
         // Compute timecode from wall-clock on first frame
         if frame.header.clock_rate > 0 && track.frame_count == 0 {
-            let dt = wc_to_datetime(frame.wc, frame.header.clock_rate)?;
-            track.start_timecode = Some(dt);
+            let timestamp = wc_to_timestamp(frame.wc, frame.header.clock_rate)?;
+            track.start_timecode = Some(timestamp);
             if track.is_video {
-                log::info!("First Frame: {}", dt.format("%Y-%m-%dT%H:%M:%S%.3fZ"));
+                log::info!("First Frame: {timestamp:.3}");
             }
         }
 
@@ -246,11 +245,10 @@ pub fn analyse(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
     #[test]
     fn test_generate_timecode() {
-        let dt = Utc.with_ymd_and_hms(2023, 5, 12, 10, 30, 45).unwrap();
+        let dt = "2023-05-12T10:30:45Z".parse().unwrap();
         let tc = generate_timecode(&dt, 30);
         assert_eq!(tc, "10:30:45:01");
     }
@@ -258,22 +256,14 @@ mod tests {
     #[test]
     fn test_generate_timecode_with_nanos() {
         // 500ms at 30fps = frame 16 (0.5 * 30 + 1 = 16)
-        let dt = Utc
-            .with_ymd_and_hms(2023, 5, 12, 10, 0, 0)
-            .unwrap()
-            .checked_add_signed(chrono::Duration::milliseconds(500))
-            .unwrap();
+        let dt = "2023-05-12T10:00:00.5Z".parse().unwrap();
         let tc = generate_timecode(&dt, 30);
         assert_eq!(tc, "10:00:00:16");
     }
 
     #[test]
     fn test_generate_timecode_large_nanos() {
-        let dt = Utc
-            .with_ymd_and_hms(2023, 1, 1, 12, 0, 0)
-            .unwrap()
-            .checked_add_signed(chrono::Duration::nanoseconds(933_333_333))
-            .unwrap();
+        let dt = "2023-01-01T12:00:00.933333333Z".parse().unwrap();
         let tc = generate_timecode(&dt, 60);
         assert_eq!(tc, "12:00:00:57");
     }
@@ -281,19 +271,25 @@ mod tests {
     #[test]
     fn test_generate_timecode_boundary() {
         // 999,999,999ns at 30fps should produce frame 30 (not 31)
-        let dt = Utc
-            .with_ymd_and_hms(2023, 1, 1, 12, 0, 0)
-            .unwrap()
-            .checked_add_signed(chrono::Duration::nanoseconds(999_999_999))
-            .unwrap();
+        let dt = "2023-01-01T12:00:00.999999999Z".parse().unwrap();
         let tc = generate_timecode(&dt, 30);
         assert_eq!(tc, "12:00:00:30");
     }
 
     #[test]
-    fn test_wc_to_datetime() {
-        let dt = wc_to_datetime(151548043939920, 90000).unwrap();
-        assert_eq!(dt.timestamp_millis(), 1683867154888);
+    fn test_generate_timecode_before_epoch() {
+        let dt = "1969-12-31T23:59:59.1Z".parse().unwrap();
+        assert_eq!(generate_timecode(&dt, 30), "23:59:59:04");
+    }
+
+    #[test]
+    fn test_wc_to_timestamp() {
+        let timestamp = wc_to_timestamp(151548043939920, 90000).unwrap();
+        assert_eq!(timestamp.as_millisecond(), 1683867154888);
+        assert_eq!(
+            wc_to_timestamp(u64::MAX - 999, 1000).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 
     #[test]

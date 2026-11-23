@@ -13,7 +13,7 @@ libc = "0.2"
 serde_json = "1"
 schemars = "0.8"
 flate2 = "1"
-chrono = "0.4"
+jiff.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
