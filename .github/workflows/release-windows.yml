@@ -23,6 +23,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            choco install nsis.install --version=3.13.0 --require-checksums --yes --no-progress
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 3) { exit $LASTEXITCODE }
+            Start-Sleep -Seconds (5 * $attempt)
+          }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /VERSION
+
       - name: Install LLVM
         shell: pwsh
         run: |
@@ -191,7 +202,6 @@ jobs:
           New-Item -ItemType Directory -Force staging/RemuxGui
           Copy-Item -Recurse publish/win-x64/* staging/RemuxGui/
 
-          choco install nsis --yes --no-progress
           $nsisDir = "${env:ProgramFiles(x86)}\NSIS"
           Expand-Archive ui\installer\nsis-plugins\EnVar_plugin.zip -DestinationPath $nsisDir
           $version = if ("${{ github.event.release.tag_name }}" -ne "") { "${{ github.event.release.tag_name }}" } else { "${{ github.ref_name }}" }
@@ -199,6 +209,7 @@ jobs:
           if ($version -match '^v?(\d+)\.(\d+)\.(\d+)(?:-(\d+))?') { $viVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).$($Matches[4] ?? '0')" } else { $viVersion = "0.0.0.0" }
           $stagingDir = (Resolve-Path staging).Path
           & "$nsisDir\makensis.exe" /DSTAGING_DIR=$stagingDir /DVERSION=$version /DVI_VERSION=$viVersion ui\installer\windows.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Move-Item ui\installer\cli-windows-x86_64-setup.exe gui-unsigned-windows-x86_64.exe
 
       - name: Upload artifact (GUI installer)
