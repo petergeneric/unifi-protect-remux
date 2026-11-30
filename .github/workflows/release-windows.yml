@@ -191,14 +191,20 @@ jobs:
           New-Item -ItemType Directory -Force staging/RemuxGui
           Copy-Item -Recurse publish/win-x64/* staging/RemuxGui/
 
-          choco install nsis --yes --no-progress
-          $nsisDir = "${env:ProgramFiles(x86)}\NSIS"
+          $nsisZip = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
+          $nsisDir = Join-Path $env:RUNNER_TEMP 'nsis-3.13'
+          Invoke-WebRequest -Uri 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -OutFile $nsisZip -MaximumRetryCount 3 -RetryIntervalSec 5
+          if ((Get-FileHash $nsisZip).Hash -ne 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8') {
+            throw 'NSIS archive SHA-256 mismatch'
+          }
+          Expand-Archive $nsisZip -DestinationPath $env:RUNNER_TEMP
           Expand-Archive ui\installer\nsis-plugins\EnVar_plugin.zip -DestinationPath $nsisDir
           $version = if ("${{ github.event.release.tag_name }}" -ne "") { "${{ github.event.release.tag_name }}" } else { "${{ github.ref_name }}" }
           # Derive numeric X.X.X.0 version for PE metadata, fallback to 0.0.0.0
           if ($version -match '^v?(\d+)\.(\d+)\.(\d+)(?:-(\d+))?') { $viVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).$($Matches[4] ?? '0')" } else { $viVersion = "0.0.0.0" }
           $stagingDir = (Resolve-Path staging).Path
           & "$nsisDir\makensis.exe" /DSTAGING_DIR=$stagingDir /DVERSION=$version /DVI_VERSION=$viVersion ui\installer\windows.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Move-Item ui\installer\cli-windows-x86_64-setup.exe gui-unsigned-windows-x86_64.exe
 
       - name: Upload artifact (GUI installer)
