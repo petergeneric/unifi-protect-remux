@@ -32,6 +32,31 @@ fn indexes_and_large_skips_do_not_hide_later_partitions_or_frames() {
     }
 }
 
+#[test]
+fn untimed_partition_headers_open_partitions_and_reset_clock_sync() {
+    let mut bytes = Vec::new();
+    append_record(&mut bytes, 9, true, &[1; 20]);
+    clock_sync(&mut bytes, 90000);
+    video(&mut bytes);
+    let second = append_record(&mut bytes, 9, true, &[2; 20]);
+    video(&mut bytes);
+
+    let file = parse_ubv(&mut Cursor::new(&bytes)).unwrap();
+    assert_eq!(file.read_status.validated_end_offset, bytes.len() as u64);
+    let [first, last] = file.partitions.as_slice() else {
+        panic!("expected two partitions");
+    };
+    assert!(
+        matches!(&first.entries[..], [PartitionEntry::ClockSync(_), PartitionEntry::Frame(f)] if f.wc != 0)
+    );
+    assert!(matches!(&last.entries[..], [PartitionEntry::Frame(f)] if f.wc == 0));
+    let header = last.header.as_ref().unwrap();
+    assert_eq!(header.file_offset, second as u64);
+    assert_eq!(header.format_code.0, 0xF100);
+    assert_eq!(header.payload, [2; 20]);
+    assert_eq!((header.dts, header.clock_rate), (None, None));
+}
+
 fn assert_incomplete(bytes: &[u8], validated: usize, message: &str) {
     let (file, error) = parse_ubv_partial(&mut Cursor::new(bytes)).unwrap();
     assert!(!file.read_status.is_complete());

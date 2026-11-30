@@ -8,10 +8,10 @@ use crate::frame::{Frame, RecordHeader};
 pub struct PartitionHeader {
     /// Absolute byte offset of the partition header record in the file.
     pub file_offset: u64,
-    /// DTS from the partition header record.
-    pub dts: u64,
-    /// Clock rate from the partition header record.
-    pub clock_rate: u32,
+    /// DTS from the partition header record, if timed.
+    pub dts: Option<u64>,
+    /// Clock rate from the partition header record, if timed.
+    pub clock_rate: Option<u32>,
     /// Format code from the partition header record.
     pub format_code: FormatCode,
     /// Raw payload bytes from the partition header record.

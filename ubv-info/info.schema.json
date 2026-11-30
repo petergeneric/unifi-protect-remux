@@ -391,22 +391,26 @@
       "description": "Parsed partition header record metadata.",
       "type": "object",
       "required": [
-        "clock_rate",
-        "dts",
         "file_offset",
         "format_code",
         "payload"
       ],
       "properties": {
         "clock_rate": {
-          "description": "Clock rate from the partition header record.",
-          "type": "integer",
+          "description": "Clock rate from the partition header record, if timed.",
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "uint32",
           "minimum": 0.0
         },
         "dts": {
-          "description": "DTS from the partition header record.",
-          "type": "integer",
+          "description": "DTS from the partition header record, if timed.",
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "uint64",
           "minimum": 0.0
         },

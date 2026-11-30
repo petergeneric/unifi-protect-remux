@@ -485,8 +485,8 @@ fn ubv_info(path: &str) -> Result<String, Box<dyn std::error::Error>> {
 
         if let Some(ph) = &partition.header {
             header.file_offset = Some(ph.file_offset);
-            header.dts = Some(ph.dts);
-            header.clock_rate = Some(ph.clock_rate);
+            header.dts = ph.dts;
+            header.clock_rate = ph.clock_rate;
             header.format_code = Some(ph.format_code.0);
         }
 

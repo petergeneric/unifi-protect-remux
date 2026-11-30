@@ -111,8 +111,29 @@ impl PartitionAssembler {
             total_size: rec.total_size,
         });
         self.total_records += 1;
-        // PartitionHeader records reset this counter below; for every other
-        // record, count it against the current partition (if any).
+        if rec.track_id == track::TRACK_PARTITION {
+            if let Some(p) = self.current_partition.take() {
+                self.partitions.push(p);
+            }
+            let index = self.partitions.len();
+            self.current_partition = Some(Partition {
+                index,
+                entries: Vec::new(),
+                header: rec.payload.map(|payload| PartitionHeader {
+                    file_offset: rec.file_offset,
+                    dts: rec.dts,
+                    clock_rate: rec.clock_rate,
+                    format_code: rec.format_code,
+                    payload,
+                }),
+            });
+            self.current_clock_sync = None;
+            self.partition_state = Some(PartitionState {
+                index,
+                record_count: 1,
+            });
+            return Ok(());
+        }
         if let Some(ps) = self.partition_state.as_mut() {
             ps.record_count += 1;
         }
@@ -149,31 +170,6 @@ impl PartitionAssembler {
         };
 
         match info.track_type {
-            track::TrackType::PartitionHeader => {
-                // Start a new partition
-                if let Some(p) = self.current_partition.take() {
-                    self.partitions.push(p);
-                }
-                let idx = self.partitions.len();
-                let ph = rec.payload.as_ref().map(|payload| PartitionHeader {
-                    file_offset: rec.file_offset,
-                    dts,
-                    clock_rate,
-                    format_code: rec.format_code,
-                    payload: payload.clone(),
-                });
-                self.current_partition = Some(Partition {
-                    index: idx,
-                    entries: Vec::new(),
-                    header: ph,
-                });
-                self.current_clock_sync = None;
-                self.partition_state = Some(PartitionState {
-                    index: idx,
-                    record_count: 1, // the header is the partition's first record
-                });
-            }
-
             track::TrackType::ClockSync => {
                 // Parse clock sync from payload
                 if let Some(payload) = &rec.payload {
